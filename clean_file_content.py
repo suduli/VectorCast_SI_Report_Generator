@@ -340,12 +340,15 @@ class ReportGenerator:
             
         return success
     
-    def generate_summary_report(self, output_path: str) -> None:
+    def generate_summary_report(self, output_path: str) -> bool:
         """
         Generate a summary report of all generated reports
         
         Args:
             output_path: Path where the summary should be saved
+
+        Returns:
+            bool: True if the summary was written, False otherwise
         """
         summary_content = [
             "# VectorCAST SI Report Generation Summary",
@@ -375,8 +378,10 @@ class ReportGenerator:
             with open(output_path, 'w', encoding='utf-8') as f:
                 f.write('\n'.join(summary_content))
             logger.info(f"Summary report generated: {output_path}")
+            return True
         except IOError as e:
             logger.error(f"Failed to write summary report: {e}")
+            return False
     
     def run(self) -> bool:
         """
@@ -422,19 +427,25 @@ class ReportGenerator:
             total_reports = len(reports_to_generate)
             
             for report_func, output_path in reports_to_generate:
-                if report_func(output_path):
-                    success_count += 1
-                else:
+                if not report_func(output_path):
                     logger.warning(f"Failed to generate report: {output_path}")
+                    continue
+                # A command can exit 0 without writing its output; only count
+                # a report that was produced and actually exists on disk.
+                produced = any(path == output_path for _, path in self.reports_generated)
+                if produced and not os.path.exists(output_path):
+                    logger.warning(f"Report command succeeded but no output was written: {output_path}")
+                    continue
+                success_count += 1
             
             # Generate summary report
             summary_path = os.path.join(output_dir, 'generation_summary.md')
-            self.generate_summary_report(summary_path)
+            summary_ok = self.generate_summary_report(summary_path)
             
             success_rate = (success_count / total_reports) * 100
             logger.info(f"Report generation completed. Success rate: {success_rate:.1f}% ({success_count}/{total_reports})")
             
-            return success_count == total_reports
+            return success_count == total_reports and summary_ok
             
         except Exception as e:
             logger.error(f"Fatal error during report generation: {e}")
